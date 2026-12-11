@@ -2,12 +2,14 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using TMPro;
 
 public class MainMenuManager : MonoBehaviour {
 
     [Header("UI References")]
-    [SerializeField] private Slider loadingBar;
+    [SerializeField] private Image loadingBar;
     [SerializeField] private GameObject startButton;
+    [SerializeField] private TextMeshProUGUI levelText;
 
     [Header("Scene")]
     [SerializeField] private string gameplaySceneName = "Gameplay";
@@ -15,6 +17,9 @@ public class MainMenuManager : MonoBehaviour {
     private AsyncOperation asyncLoad;
 
     private void Start() {
+        if (levelText != null)
+            levelText.text = $"Level {GameManager.GetSavedLevel()}";
+
         // Hide start button, show loading bar
         if (startButton != null)
             startButton.SetActive(false);
@@ -30,17 +35,17 @@ public class MainMenuManager : MonoBehaviour {
             float progress = Mathf.Clamp01(asyncLoad.progress / 0.9f);
 
             if (loadingBar != null)
-                loadingBar.value = progress;
+                loadingBar.fillAmount = progress;
 
             // Loading complete 
             if (asyncLoad.progress >= 0.9f) {
                 // Fill bar to 100%
                 if (loadingBar != null)
-                    loadingBar.value = 1f;
+                    loadingBar.fillAmount = 1f;
 
-                // Hide loading bar
+                // Hide loading bar (the fill sits inside its track)
                 if (loadingBar != null)
-                    loadingBar.gameObject.SetActive(false);
+                    loadingBar.transform.parent.gameObject.SetActive(false);
 
                 // Show start button
                 if (startButton != null)

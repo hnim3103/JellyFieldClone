@@ -1,0 +1,14 @@
+{
+    "id": 6,
+    "width": 5,
+    "height": 5,
+    "cellSize": 1.0,
+    "cells": [0,1,1,1,0, 1,1,1,1,1, 1,1,0,1,1, 1,1,1,1,1, 0,1,1,1,0],
+    "targets": [
+        {"color": 0, "count": 15},
+        {"color": 2, "count": 15},
+        {"color": 3, "count": 15}
+    ],
+    "preFilledCount": 6,
+    "goalWeight": 0.35
+}
