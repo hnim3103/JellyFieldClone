@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using JellyGame;
@@ -7,6 +8,10 @@ public class JellyMerger : MonoBehaviour {
     [SerializeField] private GridManager gridManager;
     [SerializeField] private ScoreManager scoreManager;
     [SerializeField] private int minMatchToPop = 2;
+    [Tooltip("Pause between chain steps so the expand animation can play before the next match.")]
+    [SerializeField] private float chainStepDelay = 0.35f;
+
+    private int activeChains;
 
     private void OnEnable() {
         if (placementSystem != null) {
@@ -16,7 +21,7 @@ public class JellyMerger : MonoBehaviour {
 
     private void OnDisable() {
         if (placementSystem != null) {
-            placementSystem.OnJellyPlaced -= CheckAndMatchAt;   
+            placementSystem.OnJellyPlaced -= CheckAndMatchAt;
         }
     }
 
@@ -29,31 +34,62 @@ public class JellyMerger : MonoBehaviour {
         }
     }
 
-    public void CheckAndMatchAt(Cell placedCell) {
-        CheckAndMatchRecursive(placedCell);
+    // Sub-blocks form a "global" grid at twice the cell resolution: global = cell * 2 + local.
+    private static Vector2Int ToGlobal(int cellX, int cellY, int localX, int localY) {
+        return new Vector2Int(cellX * 2 + localX, cellY * 2 + localY);
+    }
 
-        // Check lose after the entire chain finishes
-        if (scoreManager != null) {
+    private static SubPos FromGlobal(Vector2Int g) {
+        int cx = Mathf.FloorToInt(g.x / 2f);
+        int cy = Mathf.FloorToInt(g.y / 2f);
+        return new SubPos(cx, cy, g.x - cx * 2, g.y - cy * 2);
+    }
+
+    public void CheckAndMatchAt(Cell placedCell) {
+        StartCoroutine(ResolveChain(placedCell));
+    }
+
+    private IEnumerator ResolveChain(Cell placedCell) {
+        activeChains++;
+
+        HashSet<Cell> pending = new HashSet<Cell> { placedCell };
+        for (int step = 0; pending.Count > 0; step++) {
+            HashSet<Cell> next = new HashSet<Cell>();
+            foreach (Cell cell in pending) {
+                next.UnionWith(MatchAt(cell, step));
+            }
+            pending = next;
+
+            if (pending.Count > 0) {
+                yield return new WaitForSeconds(chainStepDelay);
+                if (scoreManager != null && scoreManager.IsGoalComplete()) break;
+            }
+        }
+
+        activeChains--;
+        // Check lose only after every running chain finishes
+        if (activeChains == 0 && scoreManager != null) {
             scoreManager.CheckLoseCondition();
         }
     }
 
-    private void CheckAndMatchRecursive(Cell placedCell) {
-        if (placedCell == null || !placedCell.IsOccupied) return;
+    /// <summary>
+    /// Pops every match touching this cell; returns the cells whose pieces expanded (to re-check next step).
+    /// </summary>
+    private HashSet<Cell> MatchAt(Cell placedCell, int chainStep) {
+        if (placedCell == null || !placedCell.IsOccupied) return new HashSet<Cell>();
 
         List<SubPos> matchedGroup = new List<SubPos>();
-        HashSet<string> visited = new HashSet<string>();
+        HashSet<Vector2Int> visited = new HashSet<Vector2Int>();
 
         for (int lx = 0; lx < 2; lx++) {
             for (int ly = 0; ly < 2; ly++) {
 
                 JellyColor color = placedCell.OccupyingJelly.GetSubColor(lx, ly);
                 if (color == JellyColor.None) continue;
+                if (visited.Contains(ToGlobal(placedCell.X, placedCell.Y, lx, ly))) continue;
 
-                string key = $"{placedCell.X}_{placedCell.Y}_{lx}_{ly}";
-                if (visited.Contains(key)) continue;
-
-                List<SubPos> currentConnectedGroup = FindConnectedSubBlocks(placedCell.X, placedCell.Y, lx, ly, color, visited);
+                List<SubPos> currentConnectedGroup = FindConnectedSubBlocks(new SubPos(placedCell.X, placedCell.Y, lx, ly), color, visited);
 
                 HashSet<Cell> distinctCells = new HashSet<Cell>();
                 foreach(SubPos pos in currentConnectedGroup) {
@@ -68,56 +104,33 @@ public class JellyMerger : MonoBehaviour {
             }
         }
 
-        if (matchedGroup.Count > 0) {
-            HashSet<Cell> spreadCells = ExecutePop(matchedGroup);
-
-            foreach (Cell cell in spreadCells) {
-                CheckAndMatchRecursive(cell);
-            }
-        }
+        return matchedGroup.Count > 0 ? ExecutePop(matchedGroup, chainStep) : new HashSet<Cell>();
     }
 
-    private List<SubPos> FindConnectedSubBlocks(int startCX, int startCY, int startLX, int startLY, JellyColor targetColor, HashSet<string> visited) {
+    private List<SubPos> FindConnectedSubBlocks(SubPos start, JellyColor targetColor, HashSet<Vector2Int> visited) {
         List<SubPos> group = new List<SubPos>();
-        Queue<SubPos> queue = new Queue<SubPos>();
+        Queue<Vector2Int> queue = new Queue<Vector2Int>();
 
-        SubPos startPos = new SubPos(startCX, startCY, startLX, startLY);
-        queue.Enqueue(startPos);
-        visited.Add($"{startCX}_{startCY}_{startLX}_{startLY}");
+        Vector2Int startGlobal = ToGlobal(start.cellX, start.cellY, start.localX, start.localY);
+        queue.Enqueue(startGlobal);
+        visited.Add(startGlobal);
 
-        int[] dirX = { 1, -1, 0, 0 };
-        int[] dirY = { 0, 0, 1, -1 };
+        Vector2Int[] dirs = { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
 
         while (queue.Count > 0) {
-            SubPos current = queue.Dequeue();
-            group.Add(current);
+            Vector2Int current = queue.Dequeue();
+            group.Add(FromGlobal(current));
 
-            int globalX = current.cellX * 2 + current.localX;
-            int globalY = current.cellY * 2 + current.localY;
+            foreach (Vector2Int dir in dirs) {
+                Vector2Int neighborGlobal = current + dir;
+                if (visited.Contains(neighborGlobal)) continue;
 
-            for (int i = 0; i < 4; i++) {
-                int nextGlobalX = globalX + dirX[i];
-                int nextGlobalY = globalY + dirY[i];
-
-                int nCX = nextGlobalX / 2;
-                int nLX = nextGlobalX % 2;
-                if (nLX < 0) { nCX--; nLX += 2; }
-
-                int nCY = nextGlobalY / 2;
-                int nLY = nextGlobalY % 2;
-                if (nLY < 0) { nCY--; nLY += 2; }
-
-                string neighborKey = $"{nCX}_{nCY}_{nLX}_{nLY}";
-                if (visited.Contains(neighborKey)) continue;
-
-                Cell neighborCell = gridManager.GetCell(nCX, nCY);
-                if (neighborCell != null && neighborCell.IsOccupied) {
-
-                    JellyColor neighborColor = neighborCell.OccupyingJelly.GetSubColor(nLX, nLY);
-                    if (neighborColor == targetColor) {
-                        visited.Add(neighborKey);
-                        queue.Enqueue(new SubPos(nCX, nCY, nLX, nLY));
-                    }
+                SubPos n = FromGlobal(neighborGlobal);
+                Cell neighborCell = gridManager.GetCell(n.cellX, n.cellY);
+                if (neighborCell != null && neighborCell.IsOccupied &&
+                    neighborCell.OccupyingJelly.GetSubColor(n.localX, n.localY) == targetColor) {
+                    visited.Add(neighborGlobal);
+                    queue.Enqueue(neighborGlobal);
                 }
             }
         }
@@ -125,7 +138,7 @@ public class JellyMerger : MonoBehaviour {
         return group;
     }
 
-    private HashSet<Cell> ExecutePop(List<SubPos> matchedGroup) {
+    private HashSet<Cell> ExecutePop(List<SubPos> matchedGroup, int chainStep) {
         HashSet<Cell> affectedCells = new HashSet<Cell>();
         HashSet<Cell> spreadCells = new HashSet<Cell>();
         Dictionary<JellyColor, int> poppedCounts = new Dictionary<JellyColor, int>();
@@ -140,7 +153,7 @@ public class JellyMerger : MonoBehaviour {
                         poppedCounts[color] = 0;
                     poppedCounts[color]++;
 
-                    // Play Pop VFX 
+                    // Play Pop VFX
                     Vector3 worldPos = cell.OccupyingJelly.GetSubWorldPosition(pos.localX, pos.localY);
                     if (JellyPopVFX.Instance != null) {
                         JellyPopVFX.Instance.PlayPopFX(worldPos, color);
@@ -152,6 +165,9 @@ public class JellyMerger : MonoBehaviour {
             }
         }
 
+        // Each chain step pops a little higher, for a rising combo feel
+        Sfx.Play("pop", 1f + 0.12f * Mathf.Min(chainStep, 6));
+
         // Report popped colors to score manager
         if (scoreManager != null && poppedCounts.Count > 0) {
             scoreManager.RegisterPoppedBlocks(poppedCounts);
@@ -160,23 +176,18 @@ public class JellyMerger : MonoBehaviour {
         foreach (Cell cell in affectedCells) {
             JellyGroup jelly = cell.OccupyingJelly;
             if (jelly == null) continue; // Already cleared by another chain
-            bool isEmptyAll = true;
-            for (int x = 0; x < 2; x++) {
-                for (int y = 0; y < 2; y++) {
-                    if (jelly.GetSubColor(x, y) != JellyColor.None) {
-                        isEmptyAll = false;
-                        break;
-                    }
-                }
-            }
 
-            if (isEmptyAll) {
+            JellyColor[,] colors = jelly.GetColors();
+            List<(RectInt from, RectInt to)> grown = ExpandPieces(colors);
+
+            if (JellyGroup.GetPieces(colors).Count == 0) {
                 Destroy(jelly.gameObject);
                 cell.ClearJelly();
-            } 
+            }
             else {
-                SpreadWithinCell(jelly);
-                jelly.RefreshVisual();
+                if (grown.Count > 0) Sfx.Play("expand", Random.Range(0.9f, 1.1f), 0.7f);
+                jelly.SetColors(colors);
+                jelly.RefreshVisual(grown);
                 jelly.Jiggle(0.4f);
                 spreadCells.Add(cell);
             }
@@ -207,53 +218,57 @@ public class JellyMerger : MonoBehaviour {
         }
     }
 
-    private void SpreadWithinCell(JellyGroup jelly) {
-        JellyColor[,] colors = new JellyColor[2, 2];
-        bool hasEmpty = false;
-        bool hasColor = false;
+    /// <summary>
+    /// Fills empty quadrants by growing surviving pieces along a full side, so every piece
+    /// stays a rectangle (never an L-shape). Mutates colors; returns each grown piece's from -> to rect.
+    /// </summary>
+    public static List<(RectInt from, RectInt to)> ExpandPieces(JellyColor[,] colors) {
+        List<RectInt> pieces = JellyGroup.GetPieces(colors);
+        List<RectInt> original = new List<RectInt>(pieces);
 
-        for (int x = 0; x < 2; x++) {
-            for (int y = 0; y < 2; y++) {
-                colors[x, y] = jelly.GetSubColor(x, y);
-                if (colors[x, y] == JellyColor.None) hasEmpty = true;
-                else hasColor = true;
-            }
-        }
+        // Each step grows one piece by one row/column; prefer the growth that fills the most space
+        while (true) {
+            int best = -1;
+            RectInt bestRect = default;
+            int bestGain = 0;
 
-        if (!hasEmpty || !hasColor) return;
+            for (int i = 0; i < pieces.Count; i++) {
+                RectInt p = pieces[i];
+                RectInt[] options = {
+                    new RectInt(p.x - 1, p.y, p.width + 1, p.height),
+                    new RectInt(p.x, p.y, p.width + 1, p.height),
+                    new RectInt(p.x, p.y - 1, p.width, p.height + 1),
+                    new RectInt(p.x, p.y, p.width, p.height + 1),
+                };
+                foreach (RectInt g in options) {
+                    if (g.xMin < 0 || g.yMin < 0 || g.xMax > 2 || g.yMax > 2) continue;
+                    if (!IsEmptyOutside(colors, g, p)) continue;
 
-        Queue<Vector2Int> queue = new Queue<Vector2Int>();
-        for (int x = 0; x < 2; x++)
-            for (int y = 0; y < 2; y++)
-                if (colors[x, y] != JellyColor.None)
-                    queue.Enqueue(new Vector2Int(x, y));
-
-        int[] dx = {1, -1, 0, 0};
-        int[] dy = {0, 0, 1, -1};
-
-        while (queue.Count > 0) {
-            Vector2Int current = queue.Dequeue();
-            for (int i = 0; i < 4; i++) {
-                int nx = current.x + dx[i];
-                int ny = current.y + dy[i];
-                if (nx >= 0 && nx < 2 && ny >= 0 && ny < 2 && colors[nx, ny] == JellyColor.None) {
-                    colors[nx, ny] = colors[current.x, current.y];
-                    queue.Enqueue(new Vector2Int(nx, ny));
+                    int gain = g.width * g.height - p.width * p.height;
+                    if (gain > bestGain) {
+                        best = i; bestRect = g; bestGain = gain;
+                    }
                 }
             }
+
+            if (best < 0) break;
+
+            JellyColor color = colors[pieces[best].x, pieces[best].y];
+            foreach (Vector2Int q in bestRect.allPositionsWithin) colors[q.x, q.y] = color;
+            pieces[best] = bestRect;
         }
 
-        // Safety - fix diagonal same-color patterns 
-        if (colors[0, 1] == colors[1, 0] && colors[0, 1] != colors[1, 1] && colors[0, 1] != colors[0, 0]) {
-            colors[1, 0] = colors[1, 1]; // BR takes TR's color
+        List<(RectInt from, RectInt to)> grown = new List<(RectInt from, RectInt to)>();
+        for (int i = 0; i < pieces.Count; i++) {
+            if (!pieces[i].Equals(original[i])) grown.Add((original[i], pieces[i]));
         }
-        
-        if (colors[1, 1] == colors[0, 0] && colors[1, 1] != colors[0, 1] && colors[1, 1] != colors[1, 0]) {
-            colors[0, 0] = colors[0, 1]; // BL takes TL's color
-        }
+        return grown;
+    }
 
-        for (int x = 0; x < 2; x++)
-            for (int y = 0; y < 2; y++)
-                jelly.SetSubColor(x, y, colors[x, y]);
+    private static bool IsEmptyOutside(JellyColor[,] colors, RectInt grown, RectInt piece) {
+        foreach (Vector2Int q in grown.allPositionsWithin) {
+            if (!piece.Contains(q) && colors[q.x, q.y] != JellyColor.None) return false;
+        }
+        return true;
     }
 }

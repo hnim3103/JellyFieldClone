@@ -34,12 +34,14 @@ public class PlacementSystem : MonoBehaviour {
             targetCell.SetJelly(jelly);
 
             jelly.Squish();
+            Sfx.Play("place");
 
             OnJellyPlaced?.Invoke(targetCell);
         }
         else {
             jelly.transform.position = originalPosition;
             jelly.Squish();
+            Sfx.Play("invalid");
         }
     }
 }

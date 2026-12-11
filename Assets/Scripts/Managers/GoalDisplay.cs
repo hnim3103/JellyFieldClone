@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,19 +10,33 @@ public class GoalDisplay : MonoBehaviour {
 
     [Header("Sprites & Assets")]
     [SerializeField] private Sprite checkSprite;
+    [Tooltip("9-sliced white rounded rect, tinted per element")]
+    [SerializeField] private Sprite roundedSprite;
     [SerializeField] private TMP_FontAsset fontAsset;
 
     [Header("UI Layout & Aesthetics")]
-    [SerializeField] private float cardWidth = 90f;
-    [SerializeField] private float cardHeight = 110f;
-    [SerializeField] private float blockSize = 56f;
-    [SerializeField] private float spacing = 16f;
-    [SerializeField] private float countFontSize = 26f;
+    [SerializeField] private float cardWidth = 96f;
+    [SerializeField] private float cardHeight = 124f;
+    [SerializeField] private float blockSize = 60f;
+    [SerializeField] private float spacing = 14f;
+    [SerializeField] private float countFontSize = 30f;
 
-    private readonly Dictionary<JellyColor, TextMeshProUGUI> countTexts = new Dictionary<JellyColor, TextMeshProUGUI>();
-    private readonly Dictionary<JellyColor, Image> checkImages = new Dictionary<JellyColor, Image>();
-    private readonly Dictionary<JellyColor, Image> colorBlocks = new Dictionary<JellyColor, Image>();
-    private readonly Dictionary<JellyColor, Image> cardBackgrounds = new Dictionary<JellyColor, Image>();
+    private class GoalCard {
+        public RectTransform root;
+        public Image background;
+        public RectTransform block;
+        public Image blockImage;
+        public Image check;
+        public TextMeshProUGUI count;
+        public RectTransform progressFill;
+        public int total;
+        public int lastRemaining;
+    }
+
+    private readonly Dictionary<JellyColor, GoalCard> cards = new Dictionary<JellyColor, GoalCard>();
+
+    private static readonly Color CardColor = new Color(0.13f, 0.08f, 0.24f, 0.88f);
+    private static readonly Color CardDoneColor = new Color(0.08f, 0.32f, 0.18f, 0.9f);
 
     // Vibrant, rich jelly color palette for UI
     private static readonly Dictionary<JellyColor, Color> ColorMap = new Dictionary<JellyColor, Color> {
@@ -60,10 +75,7 @@ public class GoalDisplay : MonoBehaviour {
         for (int i = goalContainer.childCount - 1; i >= 0; i--) {
             Destroy(goalContainer.GetChild(i).gameObject);
         }
-        countTexts.Clear();
-        checkImages.Clear();
-        colorBlocks.Clear();
-        cardBackgrounds.Clear();
+        cards.Clear();
     }
 
     private void EnsureLayoutGroup() {
@@ -79,7 +91,7 @@ public class GoalDisplay : MonoBehaviour {
         hlg.childControlHeight = false;
         hlg.childForceExpandWidth = false;
         hlg.childForceExpandHeight = false;
-        hlg.padding = new RectOffset(16, 16, 8, 8);
+        hlg.padding = new RectOffset(24, 24, 18, 18);
 
         ContentSizeFitter csf = goalContainer.GetComponent<ContentSizeFitter>();
         if (csf == null) {
@@ -89,76 +101,70 @@ public class GoalDisplay : MonoBehaviour {
         csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
     }
 
-    private void CreateGoalCard(JellyColor jellyColor, int count) {
-        // Main Card Container
-        GameObject cardObj = new GameObject($"GoalCard_{jellyColor}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
-        RectTransform cardRect = cardObj.GetComponent<RectTransform>();
-        cardRect.SetParent(goalContainer, false);
-        cardRect.sizeDelta = new Vector2(cardWidth, cardHeight);
+    private Image CreateRounded(string name, Transform parent, Color color, float cornerScale = 1f) {
+        GameObject obj = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        obj.transform.SetParent(parent, false);
+        Image img = obj.GetComponent<Image>();
+        img.sprite = roundedSprite;
+        img.type = Image.Type.Sliced;
+        // Higher multiplier = smaller on-screen corner radius
+        img.pixelsPerUnitMultiplier = cornerScale;
+        img.color = color;
+        return img;
+    }
 
-        LayoutElement le = cardObj.GetComponent<LayoutElement>();
+    private static RectTransform Place(Image img, Vector2 anchor, Vector2 size, Vector2 pos) {
+        RectTransform rt = img.rectTransform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+        rt.sizeDelta = size;
+        rt.anchoredPosition = pos;
+        return rt;
+    }
+
+    private void CreateGoalCard(JellyColor jellyColor, int count) {
+        GoalCard card = new GoalCard { total = Mathf.Max(1, count), lastRemaining = count };
+        Color uiColor = ColorMap.TryGetValue(jellyColor, out Color c) ? c : Color.white;
+
+        // Card body with a soft drop shadow
+        card.background = CreateRounded($"GoalCard_{jellyColor}", goalContainer, CardColor);
+        card.root = card.background.rectTransform;
+        card.root.sizeDelta = new Vector2(cardWidth, cardHeight);
+        LayoutElement le = card.root.gameObject.AddComponent<LayoutElement>();
         le.preferredWidth = cardWidth;
         le.preferredHeight = cardHeight;
+        Shadow shadow = card.root.gameObject.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.35f);
+        shadow.effectDistance = new Vector2(0f, -4f);
 
-        Image cardBg = cardObj.GetComponent<Image>();
-        cardBg.color = new Color(0.08f, 0.05f, 0.15f, 0.55f); // Soft dark violet backdrop
+        // Jelly swatch: darker rim + colored body + glossy highlight
+        Image rim = CreateRounded("BlockRim", card.root, uiColor * 0.65f + new Color(0, 0, 0, 0.35f), 1.2f);
+        card.block = Place(rim, new Vector2(0.5f, 1f), new Vector2(blockSize, blockSize), new Vector2(0f, -10f));
+        card.blockImage = CreateRounded("ColorBlock", card.block, uiColor, 1.4f);
+        RectTransform body = card.blockImage.rectTransform;
+        body.anchorMin = Vector2.zero;
+        body.anchorMax = Vector2.one;
+        body.offsetMin = new Vector2(0f, 4f);
+        body.offsetMax = Vector2.zero;
+        Image gloss = CreateRounded("Gloss", body, new Color(1f, 1f, 1f, 0.35f), 3f);
+        Place(gloss, new Vector2(0.5f, 1f), new Vector2(blockSize * 0.6f, blockSize * 0.18f), new Vector2(0f, -6f));
 
-        Outline cardOutline = cardObj.AddComponent<Outline>();
-        cardOutline.effectColor = new Color(1f, 1f, 1f, 0.15f);
-        cardOutline.effectDistance = new Vector2(1f, -1f);
-
-        cardBackgrounds[jellyColor] = cardBg;
-
-        // Color Block
-        GameObject blockObj = new GameObject("ColorBlock", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        RectTransform blockRect = blockObj.GetComponent<RectTransform>();
-        blockRect.SetParent(cardRect, false);
-        blockRect.anchorMin = new Vector2(0.5f, 1f);
-        blockRect.anchorMax = new Vector2(0.5f, 1f);
-        blockRect.pivot = new Vector2(0.5f, 1f);
-        blockRect.sizeDelta = new Vector2(blockSize, blockSize);
-        blockRect.anchoredPosition = new Vector2(0f, -10f);
-
-        Image blockImage = blockObj.GetComponent<Image>();
-        if (ColorMap.TryGetValue(jellyColor, out Color uiColor)) {
-            blockImage.color = uiColor;
-        }
-
-        // Inner subtle outline 
-        Outline blockOutline = blockObj.AddComponent<Outline>();
-        blockOutline.effectColor = new Color(1f, 1f, 1f, 0.35f);
-        blockOutline.effectDistance = new Vector2(1.5f, -1.5f);
-
-        colorBlocks[jellyColor] = blockImage;
-
-        //  Checkmark Icon 
+        //  Checkmark Icon over the swatch
         GameObject checkObj = new GameObject("CheckIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        RectTransform checkRect = checkObj.GetComponent<RectTransform>();
-        checkRect.SetParent(cardRect, false);
-        checkRect.anchorMin = new Vector2(0.5f, 0f);
-        checkRect.anchorMax = new Vector2(0.5f, 0f);
-        checkRect.pivot = new Vector2(0.5f, 0f);
-        checkRect.sizeDelta = new Vector2(countFontSize + 6f, countFontSize + 6f);
-        checkRect.anchoredPosition = new Vector2(0f, 10f);
-
-        Image checkImg = checkObj.GetComponent<Image>();
+        card.check = checkObj.GetComponent<Image>();
+        checkObj.transform.SetParent(card.block, false);
+        Place(card.check, new Vector2(0.5f, 0.5f), new Vector2(blockSize * 0.7f, blockSize * 0.7f), Vector2.zero);
         if (checkSprite != null) {
-            checkImg.sprite = checkSprite;
+            card.check.sprite = checkSprite;
         }
-        checkImg.color = new Color(0.25f, 0.95f, 0.45f); 
-        checkObj.SetActive(false); 
+        checkObj.SetActive(false);
 
-        checkImages[jellyColor] = checkImg;
-
-        // Remaining Count Text 
+        // Remaining Count Text
         GameObject textObj = new GameObject("CountText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
         RectTransform textRect = textObj.GetComponent<RectTransform>();
-        textRect.SetParent(cardRect, false);
-        textRect.anchorMin = new Vector2(0.5f, 0f);
-        textRect.anchorMax = new Vector2(0.5f, 0f);
-        textRect.pivot = new Vector2(0.5f, 0f);
-        textRect.sizeDelta = new Vector2(cardWidth, 32f);
-        textRect.anchoredPosition = new Vector2(0f, 8f);
+        textRect.SetParent(card.root, false);
+        textRect.anchorMin = textRect.anchorMax = textRect.pivot = new Vector2(0.5f, 0f);
+        textRect.sizeDelta = new Vector2(cardWidth, countFontSize + 4f);
+        textRect.anchoredPosition = new Vector2(0f, 17f);
 
         TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
 
@@ -180,55 +186,55 @@ public class GoalDisplay : MonoBehaviour {
         tmp.color = Color.white;
         tmp.fontStyle = FontStyles.Bold;
         tmp.enableAutoSizing = false;
+        tmp.outlineWidth = 0.25f;
+        tmp.outlineColor = new Color32(30, 15, 50, 255);
+        card.count = tmp;
 
-        countTexts[jellyColor] = tmp;
+        // Progress bar along the bottom
+        Image track = CreateRounded("ProgressTrack", card.root, new Color(0f, 0f, 0f, 0.35f), 4f);
+        RectTransform trackRect = Place(track, new Vector2(0.5f, 0f), new Vector2(cardWidth - 20f, 8f), new Vector2(0f, 9f));
+        Image fill = CreateRounded("ProgressFill", trackRect, uiColor, 4f);
+        card.progressFill = fill.rectTransform;
+        card.progressFill.anchorMin = Vector2.zero;
+        card.progressFill.anchorMax = new Vector2(0f, 1f);
+        card.progressFill.pivot = new Vector2(0f, 0.5f);
+        card.progressFill.offsetMin = card.progressFill.offsetMax = Vector2.zero;
+
+        cards[jellyColor] = card;
     }
 
     public void RefreshUI() {
         if (scoreManager == null) return;
 
-        foreach (var kvp in countTexts) {
-            JellyColor colorKey = kvp.Key;
-            int remaining = scoreManager.GetRemaining(colorKey);
+        foreach (var kvp in cards) {
+            GoalCard card = kvp.Value;
+            int remaining = scoreManager.GetRemaining(kvp.Key);
+            bool done = remaining <= 0;
 
-            if (remaining <= 0) {
-                // Goal Completed - Hide count text, show Checkmark Sprite
-                kvp.Value.gameObject.SetActive(false);
-
-                if (checkImages.TryGetValue(colorKey, out Image checkImg)) {
-                    checkImg.gameObject.SetActive(true);
-                }
-
-                // Soft dim and green glow on completed card
-                if (colorBlocks.TryGetValue(colorKey, out Image block)) {
-                    Color c = block.color;
-                    c.a = 0.5f;
-                    block.color = c;
-                }
-
-                if (cardBackgrounds.TryGetValue(colorKey, out Image bg)) {
-                    bg.color = new Color(0.05f, 0.25f, 0.12f, 0.65f); // Greenish completed tint
-                }
-            } 
-            else {
-                // Goal Pending - Show count text, hide Checkmark Sprite
-                kvp.Value.gameObject.SetActive(true);
-                kvp.Value.text = remaining.ToString();
-
-                if (checkImages.TryGetValue(colorKey, out Image checkImg)) {
-                    checkImg.gameObject.SetActive(false);
-                }
-
-                if (colorBlocks.TryGetValue(colorKey, out Image block)) {
-                    Color c = block.color;
-                    c.a = 1.0f;
-                    block.color = c;
-                }
-
-                if (cardBackgrounds.TryGetValue(colorKey, out Image bg)) {
-                    bg.color = new Color(0.08f, 0.05f, 0.15f, 0.55f);
-                }
+            if (remaining != card.lastRemaining) {
+                if (done) Sfx.Play("goal");
+                StartCoroutine(Punch(done ? card.block : card.root, done ? 1.35f : 1.15f));
+                card.lastRemaining = remaining;
             }
+
+            card.count.gameObject.SetActive(!done);
+            card.count.text = remaining.ToString();
+            card.check.gameObject.SetActive(done);
+            card.background.color = done ? CardDoneColor : CardColor;
+            card.progressFill.anchorMax = new Vector2(1f - Mathf.Clamp01((float)remaining / card.total), 1f);
         }
+    }
+
+    private static IEnumerator Punch(RectTransform target, float peak) {
+        const float duration = 0.3f;
+        for (float t = 0f; t < duration; t += Time.unscaledDeltaTime) {
+            if (target == null) yield break;
+            // Quick overshoot then a damped settle back to 1
+            float n = t / duration;
+            float s = 1f + (peak - 1f) * Mathf.Sin(n * Mathf.PI) * (1f - n * 0.5f);
+            target.localScale = new Vector3(s, s, 1f);
+            yield return null;
+        }
+        if (target != null) target.localScale = Vector3.one;
     }
 }

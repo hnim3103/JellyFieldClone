@@ -20,8 +20,9 @@ public class JellySpawner : MonoBehaviour {
         spawnedJellies = new JellyGroup[spawnPoints.Length];
     }
 
-    public void Initialize(Bounds gridBounds, LevelTarget[] targets) {
+    public void Initialize(Bounds gridBounds, LevelTarget[] targets, float goalWeight) {
         goalColors = ColorUtils.ExtractGoalColors(targets);
+        goalColorWeight = goalWeight;
 
         Vector3 belowCenter = new Vector3(
             gridBounds.center.x, 0f, gridBounds.min.z - spawnGap

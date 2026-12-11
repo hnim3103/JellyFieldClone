@@ -20,9 +20,6 @@ public class GameManager : MonoBehaviour {
     [Header("UI")]
     [SerializeField] private TextMeshProUGUI levelTitleText;
 
-    [Header("Level Settings")]
-    [SerializeField] private int maxLevel = 3;
-
     [Header("World Container")]
     [SerializeField] private GameObject worldContainer;
 
@@ -56,7 +53,7 @@ public class GameManager : MonoBehaviour {
         }
 
         if (levelTitleText != null)
-            levelTitleText.text = $"Level {levelId}";
+            levelTitleText.text = level.isEndless ? $"Endless {levelId}" : $"Level {levelId}";
 
         gridManager.BuildGrid(level);
 
@@ -65,7 +62,7 @@ public class GameManager : MonoBehaviour {
             gridPreFiller.Fill(level.preFilledCount, level.targets);
 
         Bounds gridBounds = gridManager.GetGridBounds();
-        jellySpawner.Initialize(gridBounds, level.targets);
+        jellySpawner.Initialize(gridBounds, level.targets, level.goalWeight);
 
         cameraController.FitToGrid(gridManager.CellContainer);
 
@@ -83,8 +80,8 @@ public class GameManager : MonoBehaviour {
         Debug.Log($"LEVEL {currentLevel} WON!");
         DisableGameplay();
 
-        int nextLevel = currentLevel + 1;
-        SetSavedLevel(nextLevel <= maxLevel ? nextLevel : maxLevel);
+        // No cap: past the last hand-made level, LevelLoader generates endless levels
+        SetSavedLevel(currentLevel + 1);
 
         StartCoroutine(EndLevelSequence(isWin: true));
     }
@@ -143,6 +140,10 @@ public class GameManager : MonoBehaviour {
     public void LoadNextLevel() {
         currentLevel = GetSavedLevel();
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
+
+    public void GoToMenu() {
+        SceneManager.LoadScene("MainMenu");
     }
 
     public void RetryLevel() {

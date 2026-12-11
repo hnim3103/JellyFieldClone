@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Random = UnityEngine.Random;
 using JellyGame;
 
 public class DragSystem : MonoBehaviour {
@@ -37,6 +38,7 @@ public class DragSystem : MonoBehaviour {
                     dragPlane = new Plane(Vector3.up, selectedJelly.transform.position);
 
                     selectedJelly.Stretch();
+                    Sfx.Play("pick", Random.Range(0.95f, 1.05f));
                     OnDragBegan?.Invoke(selectedJelly);
                 }
             }

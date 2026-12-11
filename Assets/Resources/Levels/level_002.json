@@ -5,7 +5,8 @@
     "cellSize": 1.0,
     "cells": [1,1,1, 1,1,1, 1,1,1, 1,1,1],
     "targets": [
-        {"color": 2, "count": 8}
+        {"color": 2, "count": 12}
     ],
-    "preFilledCount": 1
+    "preFilledCount": 2,
+    "goalWeight": 0.5
 }
