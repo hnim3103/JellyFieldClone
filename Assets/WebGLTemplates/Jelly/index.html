@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en-us">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
+    <title>{{{ PRODUCT_NAME }}}</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #2a0a5e; font-family: sans-serif; }
+      #unity-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #2a0a5e; touch-action: none; }
+      #loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 60%; max-width: 320px;
+                 height: 14px; border-radius: 7px; background: #ffffff33; overflow: hidden; }
+      #bar { height: 100%; width: 0; background: #8cff5a; }
+      #banner { position: absolute; left: 0; right: 0; top: 0; color: #fff; font-size: 13px; z-index: 10; }
+      #banner div { padding: 8px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading"><div id="bar"></div></div>
+    <div id="banner"></div>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+      var mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+      // Phones: fill the screen. Desktop: largest 9:16 portrait box that fits the window.
+      function fit() {
+        var w = window.innerWidth, h = window.innerHeight;
+        var cw = mobile ? w : Math.min(w, h * 9 / 16);
+        var ch = mobile ? h : cw * 16 / 9;
+        canvas.style.width = cw + "px";
+        canvas.style.height = ch + "px";
+      }
+      window.addEventListener("resize", fit);
+      fit();
+
+      // Show errors on the page so they can be reported without opening dev tools
+      function showBanner(msg, type) {
+        if (type !== "error" && type !== "warning") return;
+        var div = document.createElement("div");
+        div.style.background = type === "error" ? "#c0392b" : "#b7950b";
+        div.textContent = msg;
+        document.querySelector("#banner").appendChild(div);
+      }
+
+      var script = document.createElement("script");
+      script.src = "Build/{{{ LOADER_FILENAME }}}";
+      script.onload = function () {
+        createUnityInstance(canvas, {
+          arguments: [],
+          dataUrl: "Build/{{{ DATA_FILENAME }}}",
+          frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+#if USE_THREADS
+          workerUrl: "Build/{{{ WORKER_FILENAME }}}",
+#endif
+#if USE_WASM
+          codeUrl: "Build/{{{ CODE_FILENAME }}}",
+#endif
+#if SYMBOLS_FILENAME
+          symbolsUrl: "Build/{{{ SYMBOLS_FILENAME }}}",
+#endif
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+          showBanner: showBanner,
+        }, function (progress) {
+          document.querySelector("#bar").style.width = 100 * progress + "%";
+        }).then(function () {
+          document.querySelector("#loading").style.display = "none";
+        }).catch(function (message) {
+          showBanner(String(message), "error");
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

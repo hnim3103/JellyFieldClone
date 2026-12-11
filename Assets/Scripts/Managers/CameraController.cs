@@ -4,8 +4,9 @@ public class CameraController : MonoBehaviour {
     [SerializeField] private Camera targetCamera;
     [SerializeField] private float padding = 0.5f;
     [SerializeField] private Transform[] additionalFitTargets;
-    [Tooltip("Fraction of screen height at the top kept clear for the HUD (title + goals).")]
-    [SerializeField, Range(0f, 0.5f)] private float topReserved = 0.23f;
+    [Tooltip("Height of the top HUD (title + goals) in the HUD canvas's reference pixels; kept clear of the board.")]
+    [SerializeField] private float hudHeight = 440f;
+    [SerializeField] private Canvas hudCanvas;
 
     public void FitToGrid(Transform gridContainer) {
         Renderer[] renderers = gridContainer.GetComponentsInChildren<Renderer>();
@@ -65,6 +66,10 @@ public class CameraController : MonoBehaviour {
 
         float width = maxX - minX;
         float height = maxY - minY;
+
+        // The HUD's share of the screen depends on aspect (bigger in landscape), so measure it
+        float scale = hudCanvas != null ? hudCanvas.scaleFactor : 1f;
+        float topReserved = Mathf.Clamp(hudHeight * scale / targetCamera.pixelHeight, 0f, 0.5f);
 
         // Content only gets the screen below the HUD band
         float verticalSize = height * 0.5f / (1f - topReserved);

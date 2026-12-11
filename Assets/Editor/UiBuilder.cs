@@ -407,7 +407,9 @@ public static class UiBuilder {
         Set(ui, "losePanel", lose);
         Set(gm, "levelTitleText", title);
         // Camera now reserves the HUD band itself, so less extra padding is needed
-        SetFloat(Object.FindAnyObjectByType<CameraController>(), "padding", 0.2f);
+        CameraController camCtrl = Object.FindAnyObjectByType<CameraController>();
+        SetFloat(camCtrl, "padding", 0.2f);
+        Set(camCtrl, "hudCanvas", canvas);
         EditorSceneManager.SaveScene(scene);
     }
 

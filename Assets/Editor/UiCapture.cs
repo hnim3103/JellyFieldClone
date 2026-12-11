@@ -17,7 +17,9 @@ public static class UiCapture {
         string scene = Arg(args, "-captureScene", "Gameplay");
         SessionState.SetString(Key + "scene", scene);
         SessionState.SetString(Key + "out", Arg(args, "-captureOut", Path.GetFullPath("Temp/UiCapture")));
+        SessionState.SetString(Key + "size", Arg(args, "-captureSize", "1080x1920"));
         SessionState.SetBool(Key + "active", true);
+        SessionState.SetInt(Key + "level", GameManager.GetSavedLevel());
         EditorSceneManager.OpenScene($"Assets/Scenes/{scene}.unity");
         EditorApplication.EnterPlaymode();
     }
@@ -73,6 +75,7 @@ public static class UiCapture {
         var steps = Steps(SessionState.GetString(Key + "scene", "Gameplay"));
         if (step >= steps.Count) {
             SessionState.SetBool(Key + "active", false);
+            GameManager.SetSavedLevel(SessionState.GetInt(Key + "level", 1)); // the win step advances progress; undo it
             EditorApplication.Exit(0);
             return;
         }
@@ -84,7 +87,8 @@ public static class UiCapture {
     }
 
     private static void Shot(string name) {
-        const int w = 1080, h = 1920;
+        string[] size = SessionState.GetString(Key + "size", "1080x1920").Split('x');
+        int w = int.Parse(size[0]), h = int.Parse(size[1]);
         Camera cam = Camera.main;
         var rt = new RenderTexture(w, h, 24);
 
@@ -99,6 +103,11 @@ public static class UiCapture {
             }
         }
         cam.targetTexture = rt;
+        // Re-scale UI and re-frame the board for the shot's aspect, not the batchmode window's
+        foreach (var scaler in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.CanvasScaler>())
+            typeof(UnityEngine.UI.CanvasScaler).GetMethod("Handle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(scaler, null);
+        var grid = UnityEngine.Object.FindAnyObjectByType<GridManager>();
+        if (grid != null) UnityEngine.Object.FindAnyObjectByType<CameraController>().FitToGrid(grid.CellContainer);
         Canvas.ForceUpdateCanvases();
         cam.Render();
 
